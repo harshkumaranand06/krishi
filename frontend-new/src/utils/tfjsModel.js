@@ -255,9 +255,10 @@ export function isImagePlantLeaf(imageElement) {
  * Processes an HTMLImageElement and runs in-browser local inference
  * 
  * @param {HTMLImageElement} imageElement - The HTML Image Element containing the leaf photo
+ * @param {Object} [options={}] - Optional inference controls ({ enableTTA, selectedCrop })
  * @returns {Promise<Object>} The prediction results similar to FastAPI server response
  */
-export async function runLocalInference(imageElement) {
+export async function runLocalInference(imageElement, options = {}) {
     if (!activeModel) {
         throw new Error("Model is not loaded. Call loadTFJSModel() first.");
     }
@@ -293,9 +294,9 @@ export async function runLocalInference(imageElement) {
         const startX = Math.floor((w - minDim) / 2);
         const squareTensor = imgTensor.slice([startY, startX, 0], [minDim, minDim, 3]);
 
-        // Standard 224x224 normalized view [-1, 1]
+        // Standard 224x224 normalized view [0, 1] (matches train_colab.py and main.py)
         const view1 = tf.image.resizeBilinear(squareTensor, [224, 224])
-            .toFloat().div(tf.scalar(127.5)).sub(tf.scalar(1.0));
+            .toFloat().div(tf.scalar(255.0));
 
         let batchedTensor;
         if (enableTTA) {
@@ -308,7 +309,7 @@ export async function runLocalInference(imageElement) {
             const zStartX = Math.floor((minDim - zoomDim) / 2);
             const zoomSlice = squareTensor.slice([zStartY, zStartX, 0], [zoomDim, zoomDim, 3]);
             const view3 = tf.image.resizeBilinear(zoomSlice, [224, 224])
-                .toFloat().div(tf.scalar(127.5)).sub(tf.scalar(1.0));
+                .toFloat().div(tf.scalar(255.0));
 
             // Stack 3 views into a single GPU batch [3, 224, 224, 3] for instant parallel inference
             batchedTensor = tf.stack([view1, view2, view3]);

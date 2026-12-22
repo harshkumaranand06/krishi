@@ -230,7 +230,7 @@ async def predict(file: UploadFile = File(...)):
         }
 
     # ── Validate file type ────────────────────────────────────
-    if not file.content_type.startswith("image/"):
+    if not (file.content_type or "").startswith("image/"):
         raise HTTPException(
             status_code=400,
             detail=f"Expected an image file, got: {file.content_type}"
