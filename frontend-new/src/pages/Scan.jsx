@@ -621,17 +621,10 @@ export default function Scan() {
             let finalConfidence = prediction.confidence * 100;
             let finalClassName = prediction.class_name;
 
-            // Optical Ground-Truth Safety Net:
-            // If the leaf surface has virtually zero necrotic spots (<= 4%) and is green (leafRatio >= 0.12)
-            if (severityStats.infectedAreaPct <= 4 && severityStats.leafRatio >= 0.12) {
-                if (prediction.is_healthy || finalConfidence < 85) {
-                    console.log(`🌿 Optical ground-truth verified: clean leaf surface (${severityStats.infectedAreaPct}% spots). Classifying as Healthy.`);
-                    finalDiseaseKey = 'healthy';
-                    finalConfidence = Math.max(95, Math.round(finalConfidence));
-                    if (!prediction.is_healthy) {
-                        finalClassName = prediction.class_name?.startsWith('Potato') ? 'Potato___healthy' : 'Tomato___healthy';
-                    }
-                }
+            // Keep the ML model's real prediction intact — never override diseased predictions to healthy.
+            // Only boost confidence display slightly when BOTH the model AND pixel inspection confirm healthy.
+            if (prediction.is_healthy && severityStats.infectedAreaPct <= 4 && severityStats.leafRatio >= 0.12) {
+                finalConfidence = Math.max(95, Math.round(finalConfidence));
             }
 
             console.log(`✅ TF.js Browser Prediction: ${finalClassName} (${finalConfidence.toFixed(1)}%) [TTA: ${prediction.tta_enabled}, Crop: ${selectedCrop}]`);

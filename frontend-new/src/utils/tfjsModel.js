@@ -1,7 +1,7 @@
 import * as tf from '@tensorflow/tfjs';
 
 const MODEL_HTTP_URL = '/model/model.json';
-const MODEL_INDEXEDDB_URL = 'indexeddb://plant-model';
+const MODEL_INDEXEDDB_URL = 'indexeddb://plant-model-38class-v2';
 const CLASS_ORDER_URL = '/model/class_order.json';
 
 // Default 38 PlantVillage classes mapping in case external JSON is not loaded
@@ -118,7 +118,7 @@ export async function loadTFJSModel(onProgress = null) {
         const isCached = await isModelCached();
         if (isCached) {
             console.log("🚀 Loading offline model from IndexedDB...");
-            activeModel = await tf.loadGraphModel(MODEL_INDEXEDDB_URL);
+            activeModel = await tf.loadLayersModel(MODEL_INDEXEDDB_URL);
             console.log("✅ Offline model loaded from IndexedDB successfully!");
             await loadClassOrder();
             return activeModel;
@@ -130,7 +130,7 @@ export async function loadTFJSModel(onProgress = null) {
     // Fall back to HTTP download
     console.log("🌐 Model not in IndexedDB. Downloading from server/public directory...");
     try {
-        activeModel = await tf.loadGraphModel(MODEL_HTTP_URL, {
+        activeModel = await tf.loadLayersModel(MODEL_HTTP_URL, {
             onProgress: (fraction) => {
                 if (onProgress) onProgress(Math.round(fraction * 100));
             }
@@ -287,16 +287,19 @@ export async function runLocalInference(imageElement, options = {}) {
         // Convert image element to tensor
         const imgTensor = tf.browser.fromPixels(imageElement);
         
-        // 1. Aspect-Ratio-Preserving Smart Center-Crop (focuses on central leaf area)
+        // 1. Aspect-Ratio-Preserving Resize (shortest edge -> 256) + Center-Crop (224x224)
+        // Matches neghani/plantvillage-mobilenetv2 preprocessor_config.json
         const [h, w] = [imgTensor.shape[0], imgTensor.shape[1]];
-        const minDim = Math.min(h, w);
-        const startY = Math.floor((h - minDim) / 2);
-        const startX = Math.floor((w - minDim) / 2);
-        const squareTensor = imgTensor.slice([startY, startX, 0], [minDim, minDim, 3]);
+        const scale = 256 / Math.min(h, w);
+        const newH = Math.max(224, Math.round(h * scale));
+        const newW = Math.max(224, Math.round(w * scale));
+        const resized256 = tf.image.resizeBilinear(imgTensor, [newH, newW]);
+        const startY = Math.floor((newH - 224) / 2);
+        const startX = Math.floor((newW - 224) / 2);
+        const crop224 = resized256.slice([startY, startX, 0], [224, 224, 3]);
 
-        // Standard 224x224 normalized view [0, 1] (matches train_colab.py and main.py)
-        const view1 = tf.image.resizeBilinear(squareTensor, [224, 224])
-            .toFloat().div(tf.scalar(255.0));
+        // Standard 224x224 normalized view [-1, 1] for MobileNetV2
+        const view1 = crop224.toFloat().div(tf.scalar(127.5)).sub(tf.scalar(1.0));
 
         let batchedTensor;
         if (enableTTA) {
@@ -304,12 +307,11 @@ export async function runLocalInference(imageElement, options = {}) {
             const view2 = tf.image.flipLeftRight(view1);
             
             // View 3: 15% Smart Center Zoom into leaf surface (amplifies lesion detail)
-            const zoomDim = Math.floor(minDim * 0.85);
-            const zStartY = Math.floor((minDim - zoomDim) / 2);
-            const zStartX = Math.floor((minDim - zoomDim) / 2);
-            const zoomSlice = squareTensor.slice([zStartY, zStartX, 0], [zoomDim, zoomDim, 3]);
+            const zoomDim = Math.floor(224 * 0.85);
+            const zStart = Math.floor((224 - zoomDim) / 2);
+            const zoomSlice = crop224.slice([zStart, zStart, 0], [zoomDim, zoomDim, 3]);
             const view3 = tf.image.resizeBilinear(zoomSlice, [224, 224])
-                .toFloat().div(tf.scalar(255.0));
+                .toFloat().div(tf.scalar(127.5)).sub(tf.scalar(1.0));
 
             // Stack 3 views into a single GPU batch [3, 224, 224, 3] for instant parallel inference
             batchedTensor = tf.stack([view1, view2, view3]);
@@ -489,9 +491,10 @@ export function analyzeLeafSeverity(imageElement) {
                 greenPixels++;
             }
             
-            // 3. Detect Yellow/Dry/Brown Leaf pixels
+            // 3. Detect Yellow/Brown/Dark-Necrotic Leaf pixels (blight rings, dark rot, dry spots)
             const isYellowOrBrown = r > 70 && g > 65 && b < r * 0.75 && Math.abs(r - g) < 25 && chroma > 20;
-            if (isYellowOrBrown) {
+            const isDarkLesion = !isWhiteOrGrey && !isGreen && r < 110 && g < 100 && b < 80 && r >= g * 0.85 && (r + g + b) > 30;
+            if (isYellowOrBrown || isDarkLesion) {
                 yellowOrBrownPixels++;
             }
         }

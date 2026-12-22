@@ -340,11 +340,11 @@ export function analyzeDiseases(imageData, fileName = "", severityStats = null) 
         return { key: 'not_plant', confidence: 0 };
     }
 
-    // 2. Optical Ground-Truth: If leaf has <= 4% necrotic yellow/brown spot pixels, it is physically healthy!
+    // 2. Optical check: only classify healthy if virtually zero lesions (<= 1%) are present.
+    // Dark/early blight or bacterial spots should never be blindly forced to healthy.
     if (severityStats && typeof severityStats.infectedAreaPct === 'number') {
-        if (severityStats.infectedAreaPct <= 4 && severityStats.leafRatio >= 0.12) {
-            console.log(`🌿 Optical ground-truth: Leaf has only ${severityStats.infectedAreaPct}% infected spots. Classifying as healthy.`);
-            return { key: 'healthy', confidence: 96 };
+        if (severityStats.infectedAreaPct <= 1 && severityStats.leafRatio >= 0.12) {
+            return { key: 'healthy', confidence: 90 };
         }
     }
 

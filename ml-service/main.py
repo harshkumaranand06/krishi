@@ -93,13 +93,22 @@ app.add_middleware(
 # ─────────────────────────────────────────────────────────────
 def preprocess_image(image_bytes: bytes) -> np.ndarray:
     """
-    Convert raw image bytes → normalized numpy array
-    ready for MobileNetV2 inference.
+    Convert raw image bytes → normalized numpy array matching
+    neghani/plantvillage-mobilenetv2 preprocessor_config.json:
+    resize shortest edge to 256 (bilinear), center-crop 224x224, scale to [-1, 1].
     """
     image = Image.open(io.BytesIO(image_bytes)).convert("RGB")
-    image = image.resize((IMG_SIZE, IMG_SIZE))
+    w, h = image.size
+    if w < h:
+        new_w, new_h = 256, int(round(256 * h / w))
+    else:
+        new_w, new_h = int(round(256 * w / h)), 256
+    image = image.resize((new_w, new_h), Image.BILINEAR)
+    left = (new_w - IMG_SIZE) // 2
+    top = (new_h - IMG_SIZE) // 2
+    image = image.crop((left, top, left + IMG_SIZE, top + IMG_SIZE))
     img_array = np.array(image, dtype=np.float32)
-    img_array = img_array / 255.0            # Normalize to [0, 1]
+    img_array = (img_array / 127.5) - 1.0    # Normalize to [-1, 1] for MobileNetV2
     img_array = np.expand_dims(img_array, 0) # Add batch dimension → (1, 224, 224, 3)
     return img_array
 
