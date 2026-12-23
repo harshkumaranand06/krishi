@@ -5,19 +5,45 @@ import './Market.css';
 
 const LOCAL_STORAGE_KEY = 'krishi_market_user_products';
 
+const deduplicateProducts = (list) => {
+    const seenIds = new Set();
+    const seenKeys = new Set();
+    const result = [];
+    for (const p of list) {
+        if (!p) continue;
+        const id = p.id || p._id;
+        const sig = `${(p.name || '').trim().toLowerCase()}|${(p.price || '').trim().toLowerCase()}|${(p.category || '').trim().toLowerCase()}|${(p.seller || '').trim().toLowerCase()}`;
+        if ((id && seenIds.has(id)) || seenKeys.has(sig)) continue;
+        if (id) seenIds.add(id);
+        seenKeys.add(sig);
+        result.push(p);
+    }
+    return result;
+};
+
 const getStoredUserProducts = () => {
     try {
         const saved = localStorage.getItem(LOCAL_STORAGE_KEY);
-        return saved ? JSON.parse(saved) : [];
+        const parsed = saved ? JSON.parse(saved) : [];
+        const deduped = deduplicateProducts(Array.isArray(parsed) ? parsed : []);
+        if (Array.isArray(parsed) && deduped.length !== parsed.length) {
+            localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(deduped));
+        }
+        return deduped;
     } catch {
         return [];
     }
 };
 
-const saveUserProductPermanently = (product) => {
+const saveUserProductPermanently = (product, replaceId = null) => {
     try {
         const existing = getStoredUserProducts();
-        const updated = [product, ...existing.filter(p => (p.id || p._id) !== (product.id || product._id))];
+        const newId = product.id || product._id;
+        const filtered = existing.filter(p => {
+            const pid = p.id || p._id;
+            return pid !== newId && (!replaceId || pid !== replaceId);
+        });
+        const updated = deduplicateProducts([product, ...filtered]);
         localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(updated));
     } catch (err) {
         console.error('Failed to save product to localStorage:', err);
@@ -85,15 +111,11 @@ export default function Market() {
                     baseList = response.data.products;
                 }
 
-                // Merge userSaved at top, avoiding duplicates
-                const seenIds = new Set(userSaved.map(p => p.id || p._id));
-                const combined = [...userSaved, ...baseList.filter(p => !seenIds.has(p.id || p._id))];
-                setProducts(combined);
+                // Merge userSaved at top, avoiding duplicates (by id or content)
+                setProducts(deduplicateProducts([...userSaved, ...baseList]));
             } catch (error) {
                 console.error('Failed to fetch products:', error);
-                const seenIds = new Set(userSaved.map(p => p.id || p._id));
-                const combined = [...userSaved, ...DUMMY_PRODUCTS.filter(p => !seenIds.has(p.id || p._id))];
-                setProducts(combined);
+                setProducts(deduplicateProducts([...userSaved, ...DUMMY_PRODUCTS]));
             } finally {
                 setLoading(false);
             }
@@ -172,11 +194,11 @@ export default function Market() {
             const response = await marketAPI.createProduct(product);
             if (response.success && response.data?.product) {
                 const serverProduct = response.data.product;
-                saveUserProductPermanently(serverProduct);
-                setProducts(prev => [
+                saveUserProductPermanently(serverProduct, product.id);
+                setProducts(prev => deduplicateProducts([
                     serverProduct,
                     ...prev.filter(p => (p.id || p._id) !== product.id && (p.id || p._id) !== (serverProduct.id || serverProduct._id))
-                ]);
+                ]));
             }
         } catch (error) {
             console.warn('Backend sync failed, saved locally:', error);

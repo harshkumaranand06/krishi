@@ -69,14 +69,14 @@ router.get('/posts', async (req, res) => {
 // Create a new post
 router.post('/posts', async (req, res) => {
     try {
-        const { user, role, content } = req.body;
+        const { id, user, role, content } = req.body;
 
         if (!user || !content) {
             return res.status(400).json({ success: false, error: 'User and content are required' });
         }
 
         const newPostData = {
-            id: 'post_' + Date.now(),
+            id: id || ('post_' + Date.now()),
             user,
             role: role || 'Farmer',
             content,

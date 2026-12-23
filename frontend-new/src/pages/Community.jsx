@@ -4,19 +4,45 @@ import './Community.css';
 
 const LOCAL_STORAGE_KEY = 'krishi_community_user_posts';
 
+const deduplicatePosts = (list) => {
+    const seenIds = new Set();
+    const seenKeys = new Set();
+    const result = [];
+    for (const p of list) {
+        if (!p) continue;
+        const id = p.id || p._id;
+        const sig = `${(p.user || '').trim().toLowerCase()}|${(p.content || '').trim().toLowerCase()}`;
+        if ((id && seenIds.has(id)) || seenKeys.has(sig)) continue;
+        if (id) seenIds.add(id);
+        seenKeys.add(sig);
+        result.push(p);
+    }
+    return result;
+};
+
 const getStoredUserPosts = () => {
     try {
         const saved = localStorage.getItem(LOCAL_STORAGE_KEY);
-        return saved ? JSON.parse(saved) : [];
+        const parsed = saved ? JSON.parse(saved) : [];
+        const deduped = deduplicatePosts(Array.isArray(parsed) ? parsed : []);
+        if (Array.isArray(parsed) && deduped.length !== parsed.length) {
+            localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(deduped));
+        }
+        return deduped;
     } catch {
         return [];
     }
 };
 
-const saveUserPostPermanently = (post) => {
+const saveUserPostPermanently = (post, replaceId = null) => {
     try {
         const existing = getStoredUserPosts();
-        const updated = [post, ...existing.filter(p => (p.id || p._id) !== (post.id || post._id))];
+        const newId = post.id || post._id;
+        const filtered = existing.filter(p => {
+            const pid = p.id || p._id;
+            return pid !== newId && (!replaceId || pid !== replaceId);
+        });
+        const updated = deduplicatePosts([post, ...filtered]);
         localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(updated));
     } catch (err) {
         console.error('Failed to save post to localStorage:', err);
@@ -65,15 +91,11 @@ export default function Community() {
                     baseList = response.data.posts;
                 }
 
-                // Merge user-saved posts at top, avoiding duplicates
-                const seenIds = new Set(userSaved.map(p => p.id || p._id));
-                const combined = [...userSaved, ...baseList.filter(p => !seenIds.has(p.id || p._id))];
-                setPosts(combined);
+                // Merge user-saved posts at top, avoiding duplicates (by id or content)
+                setPosts(deduplicatePosts([...userSaved, ...baseList]));
             } catch (error) {
                 console.error('Failed to fetch posts:', error);
-                const seenIds = new Set(userSaved.map(p => p.id || p._id));
-                const combined = [...userSaved, ...INITIAL_POSTS.filter(p => !seenIds.has(p.id || p._id))];
-                setPosts(combined);
+                setPosts(deduplicatePosts([...userSaved, ...INITIAL_POSTS]));
             } finally {
                 setLoading(false);
             }
@@ -113,11 +135,11 @@ export default function Community() {
 
             if (response.success && response.data?.post) {
                 const serverPost = response.data.post;
-                saveUserPostPermanently(serverPost);
-                setPosts(prev => [
+                saveUserPostPermanently(serverPost, post.id);
+                setPosts(prev => deduplicatePosts([
                     serverPost,
                     ...prev.filter(p => (p.id || p._id) !== post.id && (p.id || p._id) !== (serverPost.id || serverPost._id))
-                ]);
+                ]));
             }
         } catch (error) {
             console.warn('Backend sync failed, post saved locally:', error);

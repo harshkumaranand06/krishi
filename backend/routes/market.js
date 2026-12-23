@@ -56,7 +56,7 @@ router.get('/products', async (req, res) => {
 // Create a new product listing
 router.post('/products', async (req, res) => {
     try {
-        const { name, category, price, seller, type, image } = req.body;
+        const { id, name, category, price, seller, type, image } = req.body;
 
         if (!name || !category || !price || !seller) {
             return res.status(400).json({
@@ -66,7 +66,7 @@ router.post('/products', async (req, res) => {
         }
 
         const newProdData = {
-            id: 'prod_' + Date.now(),
+            id: id || ('prod_' + Date.now()),
             name,
             category,
             price,
